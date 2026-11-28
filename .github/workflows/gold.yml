@@ -25,6 +25,7 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TWELVE_API_KEY: ${{ secrets.TWELVE_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - uses: actions/cache/save@v4
         if: always() && hashFiles('state.json') != ''
         with:
