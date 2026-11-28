@@ -1,1 +1,32 @@
-
+name: Gold-report
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gold-pulse
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: gold-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gold-state-
+      - run: python3 bot.py
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          TWELVE_API_KEY: ${{ secrets.TWELVE_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('state.json') != ''
+        with:
+          path: state.json
+          key: gold-state-${{ github.run_id }}-${{ github.run_attempt }}
