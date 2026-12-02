@@ -878,7 +878,8 @@ def ai_analysis(data_text, kind):
     if not prompt_file.exists():
         return None, "ملف prompt.txt غير موجود في المستودع"
     rules = (
-        "\n\nقيود التشغيل (لها الأولوية على ما سبق): ليس لديك بحث على الإنترنت. "
+        "\n\nقيود التشغيل (لها الأولوية على ما سبق): ليس لديك بحث مباشر. "
+        "ملخص البحث المرسل (إن وجد) من بحث Google وغير مدقق: اذكر أخباره مع سبب الحذر ولا تعتبره رسميا، ولا تأخذ منه مستويات سعرية. "
         "استخدم فقط البيانات المرسلة، ولا تذكر أرقاما أو أخبارا من ذاكرتك. "
         "لا تذكر أي مستوى سعري للذهب غير موجود حرفيا في البيانات، ولا تحسب أهدافا جديدة. "
         "أعط الدولار والعوائد الحقيقية أولوية دون افتراض علاقة ثابتة. "
@@ -913,6 +914,40 @@ def ai_analysis(data_text, kind):
             reason = str(e).split(":")[0][:80]
             print(f"AI {model}:", str(e)[:300])
     return None, reason
+
+
+def search_brief(now):
+    """بحث Google عبر Gemini (إن سمحت به الخطة المجانية). يرجع نصا موسوما أو رسالة عدم توفر."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return "ملخص البحث: غير متاح"
+    q = (f"اليوم {now.astimezone(RIYADH):%Y-%m-%d}. ابحث عن آخر أخبار آخر 24 ساعة المؤثرة على الذهب: "
+         "الدولار والعوائد والفيدرالي والبيانات الأمريكية الصادرة أو القادمة مع توقعات المحللين إن وجدت، "
+         "وأي حدث جيوسياسي أو طلب من البنوك المركزية أو صناديق ETF. "
+         "اكتب 6 نقاط قصيرة بالعربية، كل نقطة فيها المصدر وتاريخ الخبر. "
+         "لا تكتب تحليلا ولا توصية، وإن لم تجد شيئا مؤكدا فقل ذلك.")
+    body = {"contents": [{"role": "user", "parts": [{"text": q}]}],
+            "tools": [{"google_search": {}}], "generationConfig": {"maxOutputTokens": 2048}}
+    for model in AI_MODELS:
+        try:
+            res = http_json(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                body, {"x-goog-api-key": key})
+            cand = res["candidates"][0]
+            text = "".join(x.get("text", "") for x in cand["content"]["parts"] if not x.get("thought")).strip()
+            if not text:
+                continue
+            srcs = []
+            for ch in cand.get("groundingMetadata", {}).get("groundingChunks", []):
+                w = ch.get("web", {})
+                if w.get("title") and w not in srcs:
+                    srcs.append(w)
+            names = "، ".join(dict.fromkeys(w["title"] for w in srcs[:6]))
+            return ("[موثوق جزئيا، بحث Google عبر Gemini، غير مدقق، لا يعتمد عليه وحده] ملخص بحث آخر 24 ساعة:\n"
+                    + text + (f"\nالمواقع المستخدمة: {names}" if names else "\nالمواقع: لم تُرجع"))
+        except Exception as e:
+            print(f"Search {model}:", str(e)[:200])
+    return "ملخص البحث: غير متاح (البحث غير مسموح أو فشل)"
 
 
 # ===== تدقيق مستويات الذهب في التحليل =====
@@ -959,7 +994,7 @@ def report(kind, hourly, now, news=None, section="", dxy=None, fedm=None):
             + "\n\n".join(parts) + "\n\n" + dxy_text(dxy, now) + "\n\n" + "\n".join(fibs) + "\n\n" + yields_text()
             + "\n\n" + treasury_text(now) + "\n" + pce_text()
             + "\n\n" + oil_text() + "\n\n" + news_text(news) + "\n\n" + marketwatch_text(marketwatch_news())
-            + "\n\n" + consensus_text(now) + "\n" + gdpnow_text() + "\n\n" + TIERS)
+            + "\n\n" + search_brief(now) + "\n\n" + consensus_text(now) + "\n" + gdpnow_text() + "\n\n" + TIERS)
     audit_base = data          # العناوين لا تعتبر أصلا للأرقام
     if section:
         data += "\n\n" + section
@@ -985,7 +1020,7 @@ def report(kind, hourly, now, news=None, section="", dxy=None, fedm=None):
         check = ("🔎 تدقيق الأرقام: لم يرصد مستوى ذهب بلا أصل في البيانات. "
                  "(لا يتحقق من صحة الاستنتاج ولا من النسب والمؤشرات)")
     return (f"{head}{price}\n\n{ai}{extra}\n\n{check}\n\n{headline_links(headlines)}\n\n"
-            f"🧠 تحليل Gemini بدون بحث.{foot}")
+            f"🧠 تحليل Gemini. البحث: {'مفعل' if 'ملخص بحث آخر' in data else 'غير متاح'}.{foot}")
 
 
 def to_chunks(text, limit=3500):
